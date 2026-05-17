@@ -50,7 +50,7 @@ const GifEntry gifList[] = {
 const int GIF_COUNT = sizeof(gifList) / sizeof(gifList[0]);
 
 int           curIdx      = 0;
-#define GIF_PLAY_DURATION 8000    // 8 সেকেন্ড per GIF
+#define GIF_PLAY_DURATION 8000 
 unsigned long gifStartTime = 0;
 
 void GIFDraw(GIFDRAW* pDraw) {
