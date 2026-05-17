@@ -17,9 +17,13 @@ Auto-cycles through 6 animations every 8 seconds.
 
 ## 📸 Demo
 
-| Loki | Black Panther | Iron Man |
-|:---:|:---:|:---:|
-| ![Loki](https://media.giphy.com/media/angry-loki/giphy.gif) | ![BP](https://media.giphy.com/media/black-panther/giphy.gif) | ![IM](https://media.giphy.com/media/iron-man/giphy.gif) |
+<div align="center">
+
+[![ESP32 GIF Player Demo](https://img.youtube.com/vi/jHeiL1j6YvM/maxresdefault.jpg)](https://youtube.com/shorts/jHeiL1j6YvM)
+
+> 🎬 Click to watch full demo on YouTube
+
+</div>
 
 > **Animations:** Loki · Black Panther · Iron Man · Marvel · Demon Slayer · One Piece
 
