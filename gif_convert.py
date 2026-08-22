@@ -1,23 +1,3 @@
-"""
-gif_convert.py — GIF to ESP32 PROGMEM Header Converter
-═══════════════════════════════════════════════════════════
-Converts any .gif file into a C header (.h) file for ESP32.
-The AnimatedGIF library reads raw GIF bytes directly,
-so we just convert: GIF file → C byte array → PROGMEM
-
-Usage:
-    python gif_convert.py  your_animation.gif
-    python gif_convert.py  naruto_run.gif --size 128
-    python gif_convert.py  iron_man.gif   --size 128 --colors 96
-
-Requirements:
-    pip install Pillow
-
-Output:
-    your_animation.h  ← copy this to your project src/ folder
-═══════════════════════════════════════════════════════════
-"""
-
 import sys
 import io
 import argparse
@@ -26,15 +6,8 @@ from pathlib import Path
 try:
     from PIL import Image
 except ImportError:
-    print("ERROR: Pillow not installed!")
-    print("Run: pip install Pillow")
+    print("ERROR: pip install Pillow")
     sys.exit(1)
-
-# ── Default Settings ──────────────────────────────────────
-DEFAULT_SIZE   = 128    # Max width/height (ST7735 = 160x128)
-DEFAULT_COLORS = 128    # Palette colors (32/64/96/128/256)
-DEFAULT_SKIP   = 1      # Frame skip (1=keep all, 2=keep every 2nd, 3=every 3rd)
-
 
 def convert(input_path: str, max_size: int, colors: int, skip: int):
     input_path = Path(input_path)
@@ -44,171 +17,73 @@ def convert(input_path: str, max_size: int, colors: int, skip: int):
         sys.exit(1)
 
     if input_path.suffix.lower() != '.gif':
-        print(f"ERROR: Please provide a .gif file. Got: {input_path.suffix}")
+        print(f"ERROR: .gif file দাও। Got: {input_path.suffix}")
         sys.exit(1)
 
-    # Variable name — C-safe (no spaces, dashes, dots)
-    var_name = (input_path.stem
-                .lower()
-                .replace('-', '_')
-                .replace(' ', '_')
-                .replace('.', '_'))
+    var_name  = input_path.stem.lower().replace('-','_').replace(' ','_').replace('.','_')
+    output_h  = input_path.parent / f"{var_name}.h"
 
-    output_h = input_path.parent / f"{var_name}.h"
-
-    # ── Open GIF ────────────────────────────────────────
     img      = Image.open(input_path)
     n_frames = getattr(img, 'n_frames', 1)
     orig_w, orig_h = img.size
 
-    print(f"\nConverting: {input_path.name}")
-    print(f"  Original : {orig_w}x{orig_h}, {n_frames} frames")
-    print(f"  Max size : {max_size}px")
-    print(f"  Colors   : {colors}")
-    print(f"  Frame skip: every {skip} frame(s)")
-    print()
-
-    # ── Resize target ────────────────────────────────────
     ratio = min(max_size / orig_w, max_size / orig_h)
     new_w = max(1, int(orig_w * ratio))
     new_h = max(1, int(orig_h * ratio))
-    print(f"  Output size: {new_w}x{new_h}")
 
-    # ── Process frames ───────────────────────────────────
-    frames    = []
-    durations = []
-    canvas    = Image.new("RGBA", img.size, (0, 0, 0, 255))
+    print(f"Converting: {input_path.name} → {new_w}x{new_h}, colors={colors}, skip={skip}")
+
+    frames, durations = [], []
+    canvas = Image.new("RGBA", img.size, (0, 0, 0, 255))
 
     for i in range(n_frames):
         img.seek(i)
-        duration = img.info.get('duration', 80)
-        frame    = img.copy().convert("RGBA")
-        disposal = img.info.get('disposal', 0)
-
-        if disposal == 2:
+        dur   = img.info.get('duration', 80)
+        frame = img.copy().convert("RGBA")
+        if img.info.get('disposal', 0) == 2:
             canvas = Image.new("RGBA", img.size, (0, 0, 0, 255))
-
         canvas.paste(frame, (0, 0), frame)
-
-        # Frame skip
         if i % skip != 0:
             continue
-
-        # Resize
         resized = canvas.copy().resize((new_w, new_h), Image.LANCZOS)
+        frames.append(resized.convert('P', palette=Image.ADAPTIVE, colors=colors))
+        durations.append(dur * skip)
+        print(f"  Frame {len(frames)}/{n_frames//skip+1}", end='\r')
 
-        # Reduce palette
-        palette_frame = resized.convert(
-            'P', palette=Image.ADAPTIVE, colors=colors
-        )
-        frames.append(palette_frame)
-        durations.append(duration * skip)
-        print(f"  Processing frame {len(frames):3d} / {n_frames//skip + 1}", end='\r')
+    print()
 
-    print(f"\n  Total frames kept: {len(frames)}")
-
-    # ── Re-encode as optimized GIF ───────────────────────
     buf = io.BytesIO()
     if len(frames) == 1:
         frames[0].save(buf, format='GIF')
     else:
-        frames[0].save(
-            buf,
-            format='GIF',
-            save_all=True,
-            append_images=frames[1:],
-            duration=durations,
-            loop=0,
-            optimize=True,
-        )
+        frames[0].save(buf, format='GIF', save_all=True,
+            append_images=frames[1:], duration=durations, loop=0, optimize=True)
 
     gif_bytes = buf.getvalue()
     size_kb   = len(gif_bytes) / 1024
-    print(f"  Output size: {size_kb:.1f} KB")
+    print(f"  Size: {size_kb:.1f} KB | Frames: {len(frames)}")
 
-    if size_kb > 400:
-        print(f"  ⚠ Large file! If Flash overflow, try --colors 64 or --skip 2")
-
-    # ── Write C header file ──────────────────────────────
-    with open(output_h, 'w', encoding='utf-8') as f:
-        f.write(f"""#pragma once
-#include <pgmspace.h>
-
-/**
- * {output_h.name}
- * Auto-generated by gif_convert.py
- * ─────────────────────────────────────────
- * Source : {input_path.name}
- * Size   : {new_w}x{new_h} px
- * Frames : {len(frames)}
- * Flash  : {size_kb:.1f} KB
- * ─────────────────────────────────────────
- *
- * HOW TO USE in main.cpp:
- *
- *   // 1. Include at top
- *   #include "{output_h.name}"
- *
- *   // 2. Add to gifList[]
- *   {{ {var_name}_data,
- *     sizeof({var_name}_data),
- *     "{var_name}" }},
- */
-
-const uint8_t {var_name}_data[] PROGMEM = {{
-""")
-        # Write bytes — 16 per line for readability
+    with open(output_h, 'w') as f:
+        f.write(f"#pragma once\n#include <pgmspace.h>\n\n")
+        f.write(f"const uint8_t {var_name}_data[] PROGMEM = {{\n")
         for i, byte in enumerate(gif_bytes):
-            if i % 16 == 0:
-                f.write("    ")
+            if i % 16 == 0: f.write("    ")
             f.write(f"0x{byte:02X}")
-            if i < len(gif_bytes) - 1:
-                f.write(", ")
-            if (i + 1) % 16 == 0:
-                f.write("\n")
-
-        if len(gif_bytes) % 16 != 0:
-            f.write("\n")
-
+            if i < len(gif_bytes) - 1: f.write(", ")
+            if (i + 1) % 16 == 0: f.write("\n")
+        if len(gif_bytes) % 16 != 0: f.write("\n")
         f.write("};\n")
 
-    # ── Done ─────────────────────────────────────────────
     print(f"\n✅ Done! → {output_h.name}")
-    print(f"\n{'─'*48}")
-    print(f"Next steps:")
-    print(f"  1. Copy '{output_h.name}' → project/src/")
-    print(f"  2. In main.cpp add:")
-    print(f'       #include "{output_h.name}"')
-    print(f"  3. In gifList[] add:")
-    print(f'       {{ {var_name}_data, sizeof({var_name}_data), "{var_name}" }},')
-    print(f"  4. Build → Upload!")
-    print(f"{'─'*48}\n")
+    print(f"   #include \"{output_h.name}\"")
+    print(f"   {{ {var_name}_data, sizeof({var_name}_data), \"{var_name}\" }},")
 
-
-# ── Entry point ───────────────────────────────────────────
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="GIF → ESP32 PROGMEM Header Converter",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  python gif_convert.py iron_man.gif
-  python gif_convert.py naruto.gif --size 64 --colors 64
-  python gif_convert.py loki.gif   --size 128 --colors 96 --skip 3
-        """
-    )
-    parser.add_argument("gif_file",
-                        help="Input .gif file path")
-    parser.add_argument("--size", type=int,
-                        default=DEFAULT_SIZE,
-                        help=f"Max dimension px (default: {DEFAULT_SIZE})")
-    parser.add_argument("--colors", type=int,
-                        default=DEFAULT_COLORS,
-                        choices=[32, 64, 96, 128, 192, 256],
-                        help=f"Palette colors (default: {DEFAULT_COLORS})")
-    parser.add_argument("--skip", type=int,
-                        default=DEFAULT_SKIP,
-                        help=f"Keep every Nth frame (default: {DEFAULT_SKIP})")
-
+    parser = argparse.ArgumentParser(description="GIF → ESP32 PROGMEM Header")
+    parser.add_argument("gif_file")
+    parser.add_argument("--size",   type=int, default=128, choices=range(32,161), metavar="[32-160]")
+    parser.add_argument("--colors", type=int, default=128, choices=[32,64,96,128,192,256])
+    parser.add_argument("--skip",   type=int, default=1)
     args = parser.parse_args()
     convert(args.gif_file, args.size, args.colors, args.skip)
+    
